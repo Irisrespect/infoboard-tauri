@@ -7,15 +7,20 @@ import { installLogConsole } from './core/appLog'
 import { ErrorBoundary } from './core/ErrorBoundary'
 import { initTauriShim } from './tauri-shim'
 import { ScreenshotOverlayWindow } from './components/ScreenshotOverlayWindow'
+import { SettingsWindow } from './components/SettingsWindow'
 import { TodoManagerWindow } from './plugins/todo/TodoManagerWindow'
 import './styles/globals.css'
 import './styles/fonts.css'
 import { toggleNativeDevtools } from './core/devtools'
+import { initThemeSync } from './core/themeSync'
 import { migrateLegacySecrets } from './plugins/settings/secrets'
 
 // 尽早拦截 console，确保后续插件日志都能进面板
 installLogConsole()
 initTauriShim()
+// 主题在**每个窗口**都要先应用一次（设置窗口自己有白纸配色，但主题变量也得对齐；
+// 主窗则完全靠它）。跨窗口改动由 storage 事件跟随，见 core/themeSync。
+initThemeSync()
 // P1-a：把旧版本明文存在 localStorage 里的 API Key 迁到 Windows 凭据管理器，
 // 并清掉已删除功能遗留的明文凭据字段
 void migrateLegacySecrets()
@@ -74,6 +79,15 @@ function Root() {
         {/* 撤销 toast 必须在这个窗口里也能弹 */}
         <GlobalToast />
       </div>
+    )
+  }
+
+  // 插件设置：独立窗口（`index.html#/settings/<插件 id>`，见 src-tauri/src/plugins/settingswin）
+  if (window.location.hash.startsWith('#/settings')) {
+    return (
+      <ErrorBoundary label="设置">
+        <SettingsWindow />
+      </ErrorBoundary>
     )
   }
 

@@ -199,9 +199,16 @@ const HUD_GLASS_SCRIPT: &str = r#"
 fn open_hud(app: &AppHandle, spec: &HudSpec, anchor: Option<Anchor>) -> Result<(), String> {
     // 已经开着就唤到前面（不重建：重建会丢当前页面状态，也没必要）
     if let Some(win) = app.get_webview_window(spec.label) {
+        // 只走 shell 的 DeleteTab（Tauri 的 `set_skip_taskbar`）把任务栏图标删掉，
+        // **不要**用 `core::window::enforce_no_taskbar`：那会给窗口置
+        // `WS_EX_TOOLWINDOW`，而 Windows 给工具窗画的是**小标题栏** ——
+        // 上面只剩关闭按钮，最小化/最大化会被系统省掉（HUD 需要那两个）。
+        // show() 之后 shell 可能把按钮加回来，所以前后各钉一次。
+        let _ = win.set_skip_taskbar(true);
         let _ = win.unminimize();
         let _ = win.show();
         let _ = win.set_focus();
+        let _ = win.set_skip_taskbar(true);
         return Ok(());
     }
 
@@ -265,8 +272,12 @@ fn open_hud(app: &AppHandle, spec: &HudSpec, anchor: Option<Anchor>) -> Result<(
         &format!("[HUD] ② 建窗完成 {}ms", started.elapsed().as_millis()),
     );
 
+    // HUD 不占任务栏：只用 shell 的 DeleteTab（见上面已开着分支的说明 ——
+    // 工具窗样式会把最小化/最大化按钮吃掉，这里不能碰 `WS_EX_TOOLWINDOW`）
+    let _ = win.set_skip_taskbar(true);
     win.show().map_err(|e| format!("显示 HUD 失败: {e}"))?;
     let _ = win.set_focus();
+    let _ = win.set_skip_taskbar(true);
 
     crate::core::app_log::emit(app, "info", "[HUD] ③ 已显示");
     Ok(())

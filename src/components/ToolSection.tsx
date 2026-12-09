@@ -124,6 +124,7 @@ export function ToolSection() {
    *
    * 有几个插件点图标是"直接动作"而不是"展开面板"：
    * - screenshot：直接开始截图
+   * - settings：弹出独立的**总设置窗口**（左列页面名 / 右侧设置页）
    * - netdisk：直接拉起独立的「网盘下载器」软件
    * - api-probe：先尝试直接拉起测活工具，没配好才退化成展开面板
    * - bili-dl：直接拉起独立的「B 站下载器」
@@ -136,6 +137,19 @@ export function ToolSection() {
   const togglePlugin = useCallback((pluginId: string) => {
     if (pluginId === 'screenshot') {
       invoke('screenshot_start').catch((e) => console.error('[截图] 启动失败:', e))
+      return
+    }
+    if (pluginId === 'settings') {
+      // 总设置 = 独立窗口：主题/系统/API、插件开关与安装、各插件自己的设置页都在那边。
+      // 主窗只有几百像素宽，塞在工具区面板里既放不下也滚得难受。
+      invoke('settings_window_open').catch((e) => {
+        console.error('[设置] 打开窗口失败:', e)
+        invoke('plugin:dialog|message', {
+          message: String(e),
+          title: '没能打开设置窗口',
+          kind: 'error',
+        }).catch((err) => console.error('[设置] 连错误提示都没弹出来:', err))
+      })
       return
     }
     if (pluginId === 'deepseek') {

@@ -14,19 +14,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import type { Settings, ThemeMode, UseSettingsReturn } from './types'
 import { loadSettings, persistSettings } from './settingsStorage'
-
-/**
- * 应用主题到 DOM
- */
-function applyTheme(theme: ThemeMode): void {
-  const root = document.documentElement
-  if (theme === 'system') {
-    const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches
-    root.setAttribute('data-theme', prefersDark ? 'dark' : 'light')
-  } else {
-    root.setAttribute('data-theme', theme)
-  }
-}
+import { applyTheme } from '../../core/themeSync'
 
 /**
  * 设置数据 Hook

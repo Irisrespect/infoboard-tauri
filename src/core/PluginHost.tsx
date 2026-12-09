@@ -16,6 +16,25 @@ import type { InfoBoardPlugin } from './types'
 const SETTINGS_KEY = 'infoboard-settings'
 
 /**
+ * 跨窗口的"插件列表要重载"信号。
+ *
+ * 0.13.0 起设置是独立窗口：在那边点「重新加载插件」/ 装一个 `.ibplugin`，
+ * 改的是那个文档里的 PluginRegistry，主窗里的卡片不会自己跟上。
+ * 往 localStorage 写一个时间戳，主窗靠原生 `storage` 事件收到即可，
+ * 不用为这件事新增 IPC 命令（写方见 `plugins/settings/PluginAdminSettings.tsx`）。
+ */
+export const PLUGINS_RELOAD_SIGNAL_KEY = 'infoboard:plugins-reload'
+
+/** 通知所有同源窗口重新加载插件（在主窗里调用是无害的自通知） */
+export function signalPluginReload(): void {
+  try {
+    localStorage.setItem(PLUGINS_RELOAD_SIGNAL_KEY, String(Date.now()))
+  } catch {
+    /* 隐私模式下写不进去，忽略 */
+  }
+}
+
+/**
  * 从 localStorage 读取已禁用的插件 ID 列表
  */
 function getDisabledPlugins(): string[] {
@@ -304,11 +323,27 @@ export function usePlugins(section: 'info' | 'tool'): InfoBoardPlugin[] {
       setVersion((v) => v + 1)
     }
 
+    /**
+     * 别的窗口（设置窗口）改了设置 / 让我们重载插件：两个信号都是 localStorage，
+     * 浏览器原生 `storage` 事件只在**其他**同源窗口里触发，正好不会自激。
+     */
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === SETTINGS_KEY || event.key === null) {
+        handleSettingsChanged(
+          new CustomEvent('settings:changed', { detail: { key: 'disabledPlugins' } })
+        )
+      } else if (event.key === PLUGINS_RELOAD_SIGNAL_KEY) {
+        void reloadPluginSystem()
+      }
+    }
+
     window.addEventListener('settings:changed', handleSettingsChanged)
     window.addEventListener(PLUGINS_RELOADED_EVENT, handleReloaded)
+    window.addEventListener('storage', handleStorage)
     return () => {
       window.removeEventListener('settings:changed', handleSettingsChanged)
       window.removeEventListener(PLUGINS_RELOADED_EVENT, handleReloaded)
+      window.removeEventListener('storage', handleStorage)
     }
   }, [])
 

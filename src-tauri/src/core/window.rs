@@ -7,6 +7,95 @@ pub enum ToggleAction {
     Show,
 }
 
+/// 让窗口彻底不进任务栏（也进不了 Alt+Tab）。
+///
+/// 为什么不能只靠 `set_skip_taskbar(true)`：Tauri 在 Windows 上把它翻译成
+/// shell 的 `ITaskbarList::DeleteTab(hwnd)` —— 只是"删掉此刻已经存在的按钮"，
+/// 窗口样式一位都不改。用户把窗口 `hide()` 到托盘后再 `show()` 时，
+/// USER32 会给这个没有 owner 的顶层窗口自动补上 `WS_EX_APPWINDOW` 并重建
+/// 任务栏按钮，于是"截图/托盘应用不显示任务栏"在一次显隐之后就失效了。
+/// 本仓库实测到的现场：主窗口 `exstyle = 0x40110`（带 `WS_EX_APPWINDOW`），
+/// 任务栏里能查到 `InfoBoard - 1 个运行窗口`。
+///
+/// 所以这里直接落到窗口样式上：置 `WS_EX_TOOLWINDOW` + 清 `WS_EX_APPWINDOW`，
+/// 再用 `SetWindowPos(SWP_FRAMECHANGED)` 让 shell 立刻重新评估。
+/// 之后无论 show / 最小化 / 还原，任务栏都不会再收它。
+/// 副作用：窗口不再出现在 Alt+Tab 列表 —— 对托盘常驻窗正是想要的行为。
+pub fn enforce_no_taskbar(window: &WebviewWindow) {
+    // Tauri 侧：先删掉"此刻可能已经存在"的按钮（TOOLWINDOW 只约束之后的重建）
+    let _ = window.set_skip_taskbar(true);
+    #[cfg(target_os = "windows")]
+    win_taskbar::apply(window);
+}
+
+/// Windows 专用：改窗口扩展样式，让任务栏/Alt+Tab 永久忽略它。
+///
+/// 走裸 FFI 而不是新加 `windows` crate 依赖：只需要 3 个 user32 函数，
+/// 而项目 `rust-version = 1.80`，新版 windows crate 的 MSRV 会顶上来。
+#[cfg(target_os = "windows")]
+mod win_taskbar {
+    use tauri::WebviewWindow;
+
+    /// `HWND` 就是内核句柄值；`window.hwnd()` 给的是 `windows::HWND`，
+    /// 拿它的 `.0`（`*mut c_void`）再转过来即可，不需要该 crate 的类型。
+    type Hwnd = isize;
+
+    const GWL_EXSTYLE: i32 = -20;
+    const WS_EX_TOOLWINDOW: isize = 0x0000_0080;
+    const WS_EX_APPWINDOW: isize = 0x0004_0000;
+
+    const SWP_NOSIZE: u32 = 0x0001;
+    const SWP_NOMOVE: u32 = 0x0002;
+    const SWP_NOZORDER: u32 = 0x0004;
+    const SWP_NOACTIVATE: u32 = 0x0010;
+    const SWP_FRAMECHANGED: u32 = 0x0020;
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetWindowLongPtrW(hwnd: Hwnd, index: i32) -> isize;
+        fn SetWindowLongPtrW(hwnd: Hwnd, index: i32, value: isize) -> isize;
+        fn SetWindowPos(
+            hwnd: Hwnd,
+            insert_after: Hwnd,
+            x: i32,
+            y: i32,
+            cx: i32,
+            cy: i32,
+            flags: u32,
+        ) -> i32;
+    }
+
+    /// 把窗口钉成"工具窗"。幂等：已经是 TOOLWINDOW 时只补一次 FRAMECHANGED。
+    pub fn apply(window: &WebviewWindow) {
+        let Ok(hwnd) = window.hwnd() else {
+            return;
+        };
+        let hwnd = hwnd.0 as Hwnd;
+        unsafe {
+            let current = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+            if current == 0 {
+                // 取不到样式多半是句柄已销毁（窗口正在关闭），不做任何事
+                return;
+            }
+            let wanted = (current | WS_EX_TOOLWINDOW) & !WS_EX_APPWINDOW;
+            if wanted != current {
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, wanted);
+            }
+            // 关键：样式位改了 shell 不会自己重算，必须 FRAMECHANGED，
+            // 否则已存在的任务栏按钮会原地留着
+            SetWindowPos(
+                hwnd,
+                0,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            );
+        }
+    }
+}
+
 /// 主窗口对用户是否"活跃"（可见且未最小化）。
 ///
 /// 为什么需要它：窗口 `hide()` 到托盘后，WebView 里的
@@ -34,15 +123,19 @@ fn set_active(window: &WebviewWindow, active: bool) {
 /// 否则前端拿到的活跃状态会和真实窗口状态不一致。
 pub fn set_main_visible(window: &WebviewWindow, visible: bool) {
     if visible {
+        // 顺序很重要：show() / unminimize() 都会让 shell 给"无 owner 的顶层窗口"
+        // 补回任务栏按钮，所以必须先钉死工具窗样式，再做任何显示动作。
+        enforce_no_taskbar(window);
         // show() 不会还原最小化态，必须先解除最小化
         if window.is_minimized().unwrap_or(false) {
             let _ = window.unminimize();
         }
-        let _ = window.set_skip_taskbar(true);
         let _ = window.show();
         let _ = window.set_focus();
+        // 兜底：万一显示过程中样式又被系统改回带 APPWINDOW，再钉一次
+        enforce_no_taskbar(window);
     } else {
-        let _ = window.set_skip_taskbar(true);
+        enforce_no_taskbar(window);
         let _ = window.hide();
     }
     set_active(window, visible);
@@ -95,6 +188,8 @@ pub fn toggle_main_window(window: &WebviewWindow, origin: &str) {
 #[tauri::command]
 pub fn window_minimize(window: WebviewWindow) -> Result<(), String> {
     println!("[窗口] 最小化");
+    // 最小化前再钉一次：从最小化还原时 shell 也会重新评估任务栏归属
+    enforce_no_taskbar(&window);
     window.minimize().map_err(|e| e.to_string())?;
     // 最小化后前端不该继续轮询（隐藏到托盘同一路径）
     set_main_minimized(&window, true);

@@ -49,6 +49,12 @@ export interface PluginComponentProps {
   expanded?: boolean
 }
 
+/** 设置页组件收到的 props（设置窗口 `#/settings/<id>` 里渲染） */
+export interface PluginSettingsProps {
+  /** 由核心注入的 manifest 数据，组件只读不写 */
+  manifest: PluginManifest
+}
+
 // ─── 完整插件导出 ───
 export interface InfoBoardPlugin {
   /** UI 配置 */
@@ -56,6 +62,15 @@ export interface InfoBoardPlugin {
 
   /** 功能组件 */
   Component: React.ComponentType<PluginComponentProps>
+
+  /**
+   * 设置页组件（可选）。
+   *
+   * 有它 → 插件在**设置窗口**（独立窗口，左侧插件名 + 右侧设置页）里多一页；
+   * 没它 → 设置窗口里不出现这个插件。宿主用 `settings_window_open` 打开那个窗口，
+   * 见 `src-tauri/src/plugins/settingswin`。
+   */
+  Settings?: React.ComponentType<PluginSettingsProps>
 
   /** 插件初始化钩子（可选） */
   onInit?: () => void

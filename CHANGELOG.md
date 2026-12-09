@@ -5,6 +5,55 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.0] - 2026-12-09
+
+> 主题：**设置有了自己的窗口** —— 总设置从工具区内嵌面板搬进独立白窗（左列页面名 / 右侧设置页），
+> 外部插件也能带自己的设置页；顺带加入「AI 用量」插件。
+
+### Added
+
+- **插件设置窗口**（独立窗口 `settings-win`，路由 `index.html#/settings/<页 id>`）：
+  白底不透明，左侧页面名、右侧设置页。内置两页（通用 / 插件），外加每个
+  "已启用且导出 `Settings`" 的插件各一页
+  - 宿主命令 `settings_window_open(plugin?)`：工具区齿轮点一下开窗；窗口已开着则聚焦并
+    发 `settings:select` 事件切页，不重复建窗
+  - 新 capability `src-tauri/capabilities/settings.json` 给这个 window label 登记权限
+  - 插件协议新增可选 `InfoBoardPlugin.Settings?: ComponentType<PluginSettingsProps>`；
+    `PluginLoader` 原样透传（没有它的插件在窗口里不出现，也就没有选项）
+- **「AI 用量」外置插件** `plugins/opencode-usage`（1.2.0）+ 伴随程序 `opencode-usage-app`
+  - 信息区每个 Key 一块小窗 + 5 小时滚动窗口圆环；**点哪一块展开哪一块**（`0fr → 1fr` 高度过渡），
+    展开后是 5 小时 / 每周 / 每月三行与本地时区重置时刻（含"几天后"）
+  - 同一个供应商可以挂多把 Key，各自独立查询、独立缓存；哪一把用尽只染红它自己
+  - 数据链路：插件 → `127.0.0.1:17831/opencode/usage`（CSP 唯一放行的本机端口）→
+    `https://opencode.ai/inference/go/v1/usage`，由伴随程序代取（`manifest.companion` 随包分发）
+  - Key 优先级：设置页填写 → `OPENCODE_GO_API_KEY` / `OPENCODE_API_KEY` → opencode CLI 的 `auth.json`
+  - 一次最多查 8 把（并行）、按 Key 缓存 60 秒、空闲 30 分钟自杀；跨站请求被 Origin 白名单 +
+    强制 `application/json` 挡住
+
+### Changed
+
+- **总设置从内嵌面板改为独立窗口**：内容拆成 `GeneralSettings`（主题 / 天气 API / 小牛翻译 / 系统）
+  与 `PluginAdminSettings`（插件开关 / 重载 / 外部插件导入卸载），`SettingsPanel` 退化成两者的组合兜底
+- 主题在**每个窗口**启动时应用（`core/themeSync`），并跟随 `storage` 事件跨窗口同步。
+  此前只有打开设置面板时才应用，等于"改完主题重启回到浅色"
+- 在设置窗口里启用/禁用插件、装卸插件包或点「重新加载插件」后，主窗通过
+  `infoboard:plugins-reload` 信号自动重载插件列表（两个文档各有自己的 PluginRegistry）
+- 信息区的「AI 用量」卡片不再带设置按钮/更新时间/展开箭头，配置统一走工具区齿轮
+
+### Fixed
+
+- **DeepSeek HUD 窗口缺失最小化/最大化按钮**：HUD 被置成 `WS_EX_TOOLWINDOW`（工具窗用小标题栏，
+  只剩关闭按钮）。改为只用 `ITaskbarList::DeleteTab`（Tauri `set_skip_taskbar`）把它从任务栏移除，
+  标题栏恢复三键；`enforce_no_taskbar` 保留给无边框的托盘主窗
+
+### Notes
+
+- 版本 0.12.0 → 0.13.0；`settings_window_open` 是新命令，0.12.0 及更老的构建上没有
+- `dist-plugins/opencode-usage-1.2.0.ibplugin` 可拖进「设置 → 插件管理」单独安装；
+  它需要本机 Python 3.9+（伴随程序用 `pythonw` 跑），并与 MusicPlayer 桥共用 17831 端口
+- 新增测试：`src/__tests__/opencodeUsagePlugin.test.ts`（插件契约）、
+  `src/__tests__/settingsWindow.test.ts`（设置窗口契约与跨窗口同步）
+
 ## [0.12.0] - 2026-11-05
 
 > 主题：**待办可以声明式同步了** —— CLI 新增 `apply`，让外部来源（脚本 / AI / 其它采集器）能幂等地把清单对齐进 `todo.json`。

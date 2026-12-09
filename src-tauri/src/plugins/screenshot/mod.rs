@@ -133,10 +133,14 @@ pub async fn screenshot_start(app: AppHandle) -> Result<(), String> {
         tokio::time::sleep(Duration::from_millis(16)).await;
     }
 
+    // 覆盖窗同样不能占任务栏：builder 的 skip_taskbar 只是 shell DeleteTab，
+    // show 时任务栏按钮会重新出现（详见 core::window::enforce_no_taskbar）
+    crate::core::window::enforce_no_taskbar(&overlay);
     overlay
         .show()
         .map_err(|e| format!("显示覆盖窗失败: {}", e))?;
     let _ = overlay.set_focus();
+    crate::core::window::enforce_no_taskbar(&overlay);
     Ok(())
 }
 

@@ -1,0 +1,6 @@
+{
+  "identifier": "settings-window",
+  "description": "插件设置窗口（settings-win）：左侧插件名，右侧该插件的设置页。与主窗同源，localStorage 共享；额外要能力事件监听，用于「窗口已开着时切到某个插件」。",
+  "windows": ["settings-win"],
+  "permissions": ["core:default", "core:event:default"]
+}

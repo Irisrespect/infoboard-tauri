@@ -33,6 +33,7 @@ mod plugins {
     pub mod webtranslate;
     pub mod hud;
     pub mod todowin;
+    pub mod settingswin;
 }
 
 /// 调试自检（`INFOBOARD_SELFTEST=1`）：把有卡死风险的窗口路径真跑一遍再退出。
@@ -91,8 +92,10 @@ pub fn run() {
             // 恢复上次关闭时的窗口大小和位置
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.restore_state(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED);
-                // 托盘应用：不在任务栏显示图标
-                let _ = window.set_skip_taskbar(true);
+                // 托盘应用：不在任务栏显示图标（也不能进 Alt+Tab）。
+                // 必须用 enforce_no_taskbar 而不是裸 set_skip_taskbar：
+                // 后者只是 shell 的 DeleteTab，窗口下次 show 时按钮会重新长回来。
+                core::window::enforce_no_taskbar(&window);
             }
             // 注册全局快捷键 Ctrl+Shift+I
             {
@@ -152,6 +155,8 @@ pub fn run() {
             plugins::hud::hud_open_deepseek,
             // 待办详细管理：工具区图标点开自己的独立窗口（已开着则聚焦）
             plugins::todowin::todo_window_open,
+            // 插件设置窗口：左侧插件列表 + 右侧该插件的设置页（外部插件建不了窗，只好宿主出面）
+            plugins::settingswin::settings_window_open,
             // 待办数据落盘（todo.json）：前端读取 / 整表提交 / 旧 localStorage 迁移
             core::todo_file::todo_snapshot,
             core::todo_file::todo_commit,
